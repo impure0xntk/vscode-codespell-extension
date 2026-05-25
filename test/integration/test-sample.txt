@@ -1,0 +1,14 @@
+This is a test file for codespell extension.
+
+Intentional misspellings for testing:
+- teh -> the
+- recieve -> receive
+- occured -> occurred
+- seperate -> separate
+- definately -> definitely
+- accomodate -> accommodate
+- wich -> which
+- writting -> writing
+- begining -> beginning
+
+End of test file.

@@ -1,0 +1,125 @@
+{
+  "name": "codespell",
+  "displayName": "Codespell",
+  "description": "A Visual Studio Code extension with support for the codespell spell checker and fixer.",
+  "version": "0.1.0",
+  "publisher": "impure0xntk",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/impure0xntk/vscode-codespell-extension.git"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Linters",
+    "Formatters"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "configuration": {
+      "properties": {
+        "codespell.path": {
+          "default": "codespell",
+          "markdownDescription": "Path to a custom `codespell` executable, e.g., `\"/path/to/codespell\"`.",
+          "scope": "resource",
+          "type": "string"
+        },
+        "codespell.args": {
+          "default": [],
+          "markdownDescription": "Additional command-line arguments to pass to `codespell`, e.g., `[\"--skip=*.txt\"]`.",
+          "items": {
+            "type": "string"
+          },
+          "scope": "resource",
+          "type": "array"
+        },
+        "codespell.run": {
+          "default": "onSave",
+          "markdownDescription": "Run codespell on every keystroke (`onType`) or on save (`onSave`).",
+          "enum": [
+            "onType",
+            "onSave"
+          ],
+          "enumDescriptions": [
+            "Run codespell on every keystroke.",
+            "Run codespell on save."
+          ],
+          "scope": "window",
+          "type": "string"
+        },
+        "codespell.formatOnSave": {
+          "default": false,
+          "markdownDescription": "Run `codespell -w` on save.",
+          "scope": "resource",
+          "type": "boolean"
+        },
+        "codespell.ignoreWords": {
+          "default": [],
+          "markdownDescription": "Words to ignore (equivalent to `-L` flag).",
+          "items": {
+            "type": "string"
+          },
+          "scope": "resource",
+          "type": "array"
+        },
+        "codespell.ignoreWordsFile": {
+          "default": null,
+          "markdownDescription": "Path to ignore words file (equivalent to `-I` flag).",
+          "scope": "resource",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "codespell.skip": {
+          "default": [],
+          "markdownDescription": "Files/directories to skip (equivalent to `--skip` flag).",
+          "items": {
+            "type": "string"
+          },
+          "scope": "resource",
+          "type": "array"
+        },
+        "codespell.config": {
+          "default": null,
+          "markdownDescription": "Path to codespell config file (equivalent to `--config` flag).",
+          "scope": "resource",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "commands": [
+      {
+        "title": "Fix all misspellings",
+        "category": "Codespell",
+        "command": "codespell.formatDocument"
+      },
+      {
+        "title": "Clear diagnostics",
+        "category": "Codespell",
+        "command": "codespell.clearDiagnostics"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "lint": "eslint src --ext ts",
+    "package": "vsce package -o codespell.vsix",
+    "vscode:prepublish": "npm run build"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.75.0",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0",
+    "@vscode/vsce": "^2.24.0"
+  }
+}
