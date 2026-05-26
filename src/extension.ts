@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { getCodespellConfig } from "./config";
-import { runCodespell, CodespellResult } from "./codespell";
+import { runCodespell, runCodespellOnDocument, CodespellResult } from "./codespell";
 import { DiagnosticsManager } from "./diagnostics";
 import { registerFormatting } from "./formatting";
 import { registerCodeActions } from "./codeActions";
@@ -51,8 +51,21 @@ export function activate(context: vscode.ExtensionContext): void {
       if (typeTimeout) {
         clearTimeout(typeTimeout);
       }
-      typeTimeout = setTimeout(() => {
-        run(event.document);
+      const uri = event.document.uri;
+      typeTimeout = setTimeout(async () => {
+        // Get the latest document snapshot to avoid race conditions
+        const currentDoc = vscode.workspace.textDocuments.find(
+          (d) => d.uri.toString() === uri.toString()
+        );
+        if (!currentDoc || currentDoc.isUntitled || currentDoc.uri.scheme !== "file") {
+          return;
+        }
+        const result = await runCodespellOnDocument(currentDoc, config, outputChannel);
+        if (result.error) {
+          outputChannel.appendLine(`Error: ${result.error.message}`);
+          return;
+        }
+        diagnosticsManager.update(currentDoc, result.matches);
       }, 500);
     })
   );

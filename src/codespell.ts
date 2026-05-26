@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { execFile, execSync } from "child_process";
+import { execFile, execSync, spawn } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
@@ -20,40 +20,98 @@ export interface CodespellResult {
 }
 
 /**
- * Parse codespell output line
- * Format: file:line: misspelling ==> suggestion
- * or: file:line: misspelling
+ * Parse codespell output in two possible formats:
+ *
+ * File mode (single-line):
+ *   "file:line: misspelling ==> suggestion"
+ *
+ * Stdin/terminal mode (single-line, line number only):
+ *   "line: misspelling ==> suggestion"
+ *
+ * Stdin/terminal mode (two-line):
+ *   "line: full text containing misspelling"
+ *   "\tmisspelling ==> suggestion"
  */
-function parseCodespellLine(line: string): CodespellMatch | null {
-  // Match: file:line: word ==> suggestion
-  const regexWithSuggestion = /^(.+):(\d+):\s+(\S+)\s+==>\s+(.+)$/;
-  const match = line.match(regexWithSuggestion);
-  if (match) {
-    return {
-      file: match[1],
-      line: parseInt(match[2], 10),
-      column: 0,
-      endColumn: 0,
-      misspelling: match[3],
-      suggestion: match[4].trim(),
-    };
+export function parseCodespellOutput(
+  stdout: string,
+  isStdinMode: boolean = false
+): CodespellMatch[] {
+  const matches: CodespellMatch[] = [];
+  const lines = stdout.split("\n");
+
+  // File mode single-line: file:line: word ==> suggestion (file has path separators)
+  const regexFileSingle = /^(.+):(\d+):\s+(\S+)\s+==>\s+(.+)$/;
+  // Stdin mode single-line: "line: word ==> suggestion" (line is numeric only)
+  const regexStdinSingle = /^(\d+):\s+(\S+)\s+==>\s+(.+)$/;
+  // Two-line first line: "line: text" (no "==>" on this line)
+  const regexLineHeader = /^(.+):(\d+):\s+.+$/;
+  // Two-line second line (starts with tab): \tword ==> suggestion
+  const regexSuggestion = /^\t(\S+)\s+==>\s+(.+)$/;
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) {
+      i++;
+      continue;
+    }
+
+    if (isStdinMode) {
+      // Stdin mode: try "line: misspelling ==> suggestion"
+      const m = line.match(regexStdinSingle);
+      if (m) {
+        matches.push({
+          file: "-",
+          line: parseInt(m[1], 10),
+          column: 0,
+          endColumn: 0,
+          misspelling: m[2],
+          suggestion: m[3].trim(),
+        });
+        i++;
+        continue;
+      }
+    }
+
+    // Try file-mode single-line: file:line: misspelling ==> suggestion
+    const m1 = line.match(regexFileSingle);
+    if (m1) {
+      matches.push({
+        file: m1[1],
+        line: parseInt(m1[2], 10),
+        column: 0,
+        endColumn: 0,
+        misspelling: m1[3],
+        suggestion: m1[4].trim(),
+      });
+      i++;
+      continue;
+    }
+
+    // Try two-line format: header line must NOT contain "==>"
+    if (!line.includes("==>")) {
+      const m2 = line.match(regexLineHeader);
+      if (m2 && i + 1 < lines.length) {
+        const m3 = lines[i + 1].match(regexSuggestion);
+        if (m3) {
+          matches.push({
+            file: m2[1],
+            line: parseInt(m2[2], 10),
+            column: 0,
+            endColumn: 0,
+            misspelling: m3[1],
+            suggestion: m3[2].trim(),
+          });
+          i += 2;
+          continue;
+        }
+      }
+    }
+
+    i++;
   }
 
-  // Match: file:line: word (no suggestion)
-  const regexNoSuggestion = /^(.+):(\d+):\s+(\S+)$/;
-  const match2 = line.match(regexNoSuggestion);
-  if (match2) {
-    return {
-      file: match2[1],
-      line: parseInt(match2[2], 10),
-      column: 0,
-      endColumn: 0,
-      misspelling: match2[3],
-      suggestion: null,
-    };
-  }
-
-  return null;
+  return matches;
 }
 
 /**
@@ -95,20 +153,10 @@ export async function runCodespell(
         return;
       }
 
-      const matches: CodespellMatch[] = [];
-      const lines = stdout.split("\n").filter((l) => l.trim());
-
-      for (const line of lines) {
-        const match = parseCodespellLine(line);
-        if (match) {
-          matches.push(match);
-        } else {
-          outputChannel.appendLine(`[codespell] parse failed: ${line}`);
-        }
-      }
+      const matches = parseCodespellOutput(stdout);
 
       outputChannel.appendLine(
-        `[codespell] exit=${error?.code ?? 0} parsed=${matches.length} lines=${lines.length}`
+        `[codespell] exit=${error?.code ?? 0} parsed=${matches.length}`
       );
       resolve({ matches });
     });
@@ -116,8 +164,68 @@ export async function runCodespell(
 }
 
 /**
- * Run codespell with write fixes
+ * Run codespell on text content via stdin (for unsaved/typing documents)
+ * Uses spawn for reliable stdin piping.
  */
+export async function runCodespellOnDocument(
+  document: vscode.TextDocument,
+  config: CodespellConfig,
+  outputChannel: vscode.OutputChannel
+): Promise<CodespellResult> {
+  const executable = getCodespellExecutable(config);
+  const args = buildCodespellArgs(config, "-");
+
+  outputChannel.appendLine(`Running (stdin): ${executable} ${args.join(" ")}`);
+
+  const documentText = document.getText();
+
+  return new Promise((resolve) => {
+    const child = spawn(executable, args);
+    let stdout = "";
+    let stderr = "";
+
+    child.stdout.on("data", (data: Buffer) => {
+      stdout += data.toString();
+    });
+
+    child.stderr.on("data", (data: Buffer) => {
+      stderr += data.toString();
+    });
+
+    child.on("close", (code: number | null) => {
+      if (code !== 0 && code !== 65) {
+        resolve({
+          matches: [],
+          error: new Error(stderr || `codespell exited with code ${code}`),
+        });
+        return;
+      }
+
+      // Parse in stdin mode to handle "line: word ==> suggestion" format
+      const matches = parseCodespellOutput(stdout, true);
+      // Normalize file paths to actual document
+      for (const match of matches) {
+        match.file = document.fileName;
+      }
+
+      outputChannel.appendLine(
+        `[codespell stdin] exit=${code ?? 0} parsed=${matches.length}`
+      );
+      resolve({ matches });
+    });
+
+    child.on("error", (err: Error) => {
+      resolve({
+        matches: [],
+        error: err,
+      });
+    });
+
+    // Write document content to stdin and end
+    child.stdin.write(documentText);
+    child.stdin.end();
+  });
+}
 export async function runCodespellWriteFixes(
   document: vscode.TextDocument,
   config: CodespellConfig,

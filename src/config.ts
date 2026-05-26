@@ -64,6 +64,10 @@ export function buildCodespellArgs(
     args.push("--skip", s);
   }
 
+  if (filePath === "-") {
+    args.push("--stdin");
+  }
+
   args.push(...config.args);
   args.push(filePath);
 
