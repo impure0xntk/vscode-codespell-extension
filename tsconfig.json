@@ -1,6 +1,10 @@
 {
   "compilerOptions": {
     "module": "commonjs",
+    "types": [
+      "node",
+      "vscode"
+    ],
     "target": "ES2020",
     "outDir": "dist",
     "lib": ["ES2020"],
